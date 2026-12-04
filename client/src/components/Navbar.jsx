@@ -4,7 +4,7 @@ import {FaUserAstronaut} from 'react-icons/fa';
 import {HiOutlineLogout} from 'react-icons/hi';
 import { useNavigate } from 'react-router-dom';
 import { logout } from '../services/api';
-import { setUserData } from '../redux/userSlice';
+import { clearAuth } from '../redux/userSlice';
 import AuthModel from './AuthModel';
 
 function Navbar() {
@@ -18,19 +18,23 @@ function Navbar() {
     const handleLogout=async()=>{
         try {
             await logout();
-            dispatch(setUserData(null));
+        } catch (error) {
+            console.log(error);
+        } finally {
             localStorage.removeItem("token");
+            dispatch(clearAuth());
             // setShowCreditPopup(false);
             setShowUserPopup(false);
             navigate("/");
-        } catch (error) {
-            console.log(error);
         }
     }
   return (
     <div className='bg-[#F7F6FE] flex justify-center px-4 pt-4'>
         <div className='w-full max-w-6xl bg-white rounded-3xl border border-gray-200 px-8 py-4 flex justify-between items-center relative'>
-            <div className='flex items-center gap-3 cursor-pointer'>
+            <div
+              onClick={() => navigate("/")}
+              className='flex items-center gap-3 cursor-pointer'
+            >
                 <div className='bg-indigo-500 text-white py-2 px-3 rounded-lg'>
                     <p className='font-bold'>IP</p>
                 </div>

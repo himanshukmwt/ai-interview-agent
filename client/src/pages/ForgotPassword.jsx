@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { forgotPassword } from "../services/api";
 
 function ForgotPassword({ isModel=false, onBack, onSuccess }) {
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setmessage] = useState("");
@@ -14,7 +16,13 @@ function ForgotPassword({ isModel=false, onBack, onSuccess }) {
     try {
       await forgotPassword({email});
 
-      onSuccess(email);
+      if (onSuccess) {
+        onSuccess(email);
+      } else {
+        navigate("/verify-otp", {
+          state: { email, mode: "forgot-password" },
+        });
+      }
     } catch (err) {
       setmessage(
         err.response?.data?.message || "Something went wrong"
@@ -65,7 +73,7 @@ function ForgotPassword({ isModel=false, onBack, onSuccess }) {
 
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => (onBack ? onBack() : navigate("/login"))}
           className="w-full mt-3 text-md text-indigo-500 hover:underline cursor-pointer"
         >
 

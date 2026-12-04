@@ -1,14 +1,44 @@
 import fs from "fs";
+import mongoose from "mongoose";
 import models from "../models/userModel.js";
 const {User} =models;
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { askAI } from "../services/openRouterServices.js";
 import Interview from "../models/interviewModel.js";
 
+const parseAIJson = (raw) => {
+  const cleaned = raw.replace(/```json|```/g, "").trim();
+  return JSON.parse(cleaned);
+};
+
+const computeReportMetrics = (questions = []) => {
+  const totalQuestions = questions.length;
+  let totalScore = 0;
+  let totalConfidence = 0;
+  let totalCommunication = 0;
+  let totalCorrectness = 0;
+
+  questions.forEach((q) => {
+    totalScore += q.score || 0;
+    totalConfidence += q.confidence || 0;
+    totalCommunication += q.communication || 0;
+    totalCorrectness += q.correctness || 0;
+  });
+
+  const round1 = (val) => Number((totalQuestions ? val / totalQuestions : 0).toFixed(1));
+
+  return {
+    finalScore: round1(totalScore),
+    confidence: round1(totalConfidence),
+    communication: round1(totalCommunication),
+    correctness: round1(totalCorrectness),
+  };
+};
+
 export const analyzeresume = async (req, res) => {
   try {
     if (!req.file) {
-      return res.status(400).json({ messages: "Resume required" });
+      return res.status(400).json({ message: "Resume required" });
     }
     const filepath = req.file.path;
 
@@ -125,14 +155,7 @@ export const analyzeresume = async (req, res) => {
 
     const aiResponse = await askAI(messages);
 
-    const cleanResponse = aiResponse
-      .replace(/```json/g, "")
-      .replace(/```/g, "")
-      .trim();
-
-    const parsed = JSON.parse(cleanResponse);
-
-    fs.unlinkSync(filepath);
+    const parsed = parseAIJson(aiResponse);
 
     res.json({
       role: parsed.role,
@@ -144,10 +167,10 @@ export const analyzeresume = async (req, res) => {
   } catch (error) {
     console.log(error);
 
-    return res.status(500).json({ message: error.message });
+    return res.status(500).json({ message: error.message || "Failed to analyze resume" });
   } finally {
-    if (req.file && fs.existsSync(req.file.path)) {
-      fs.unlinkSync(req.file.path);
+    if (req.file?.path) {
+      await fs.promises.unlink(req.file.path).catch(() => {});
     }
   }
 };
@@ -163,6 +186,10 @@ export const generateQuestion = async (req, res) => {
       return res
         .status(400)
         .json({ message: "Role,Experience and Mode are required" });
+    }
+
+    if (!["HR", "Technical"].includes(mode)) {
+      return res.status(400).json({ message: "Invalid interview mode" });
     }
 
     const user = await User.findById(req.user._id);
@@ -269,7 +296,8 @@ export const generateQuestion = async (req, res) => {
       questions: interview.questions,
     });
   } catch (error) {
-    return res.status(500).json({ message: error });
+    console.error("Generate question error:", error);
+    return res.status(500).json({ message: error.message || "Failed to generate questions" });
   }
 };
 
@@ -277,7 +305,14 @@ export const submitAnswer = async (req, res) => {
   try {
     const { interviewId, questionIndex, answer, timeTaken, isFollowUp } = req.body;
 
-    const interview = await Interview.findById(interviewId);
+    if (!mongoose.Types.ObjectId.isValid(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
+
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      userId: req.user._id,
+    });
     if (!interview) {
   return res.status(404).json({ message: "Interview not found" });
 }
@@ -285,12 +320,16 @@ export const submitAnswer = async (req, res) => {
 
     let question;
 
-    if(isFollowUp){
-        question = interview.questions.find(q =>
-          q.isFollowUp && Number(q.parentQuestion)===Number(questionIndex))
+    if (isFollowUp) {
+      question = interview.questions.find(
+        (q) => q.isFollowUp && Number(q.parentQuestion) === Number(questionIndex)
+      );
+    } else {
+      question = interview.questions[questionIndex];
+    }
 
-    }else{
-        question = interview.questions[questionIndex];
+    if (!question) {
+      return res.status(404).json({ message: "Question not found" });
     }
 
     if (!answer) {
@@ -371,7 +410,7 @@ export const submitAnswer = async (req, res) => {
 
     const aiResponse = await askAI(messages);
 
-    const parsed = JSON.parse(aiResponse);
+    const parsed = parseAIJson(aiResponse);
 
     question.answer = answer;
     question.confidence = parsed.confidence;
@@ -384,9 +423,10 @@ export const submitAnswer = async (req, res) => {
 
     return res.status(200).json({ feedback: parsed.feedback });
   } catch (error) {
+    console.error("Submit answer error:", error);
     return res
       .status(500)
-      .json({ message: `failed to submit answer ${error}` });
+      .json({ message: error.message || "Failed to submit answer" });
   }
 };
 
@@ -394,47 +434,30 @@ export const finishInterview = async (req, res) => {
   try {
     const { interviewId } = req.body;
 
-    const interview = await Interview.findById(interviewId);
+    if (!mongoose.Types.ObjectId.isValid(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
+
+    const interview = await Interview.findOne({
+      _id: interviewId,
+      userId: req.user._id,
+    });
     if (!interview) {
       return res.status(404).json({ message: "Failed to find interview" });
     }
 
-    const totalQuestions = interview.questions.length;
+    const metrics = computeReportMetrics(interview.questions);
 
-    let totalScore = 0;
-    let totalConfidence = 0;
-    let totalCommunication = 0;
-    let totalCorrectness = 0;
-
-    interview.questions.forEach((q) => {
-      totalScore += q.score || 0;
-      totalConfidence += q.confidence || 0;
-      totalCommunication += q.communication || 0;
-      totalCorrectness += q.correctness || 0;
-    });
-
-    const finalScore = totalQuestions ? totalScore / totalQuestions : 0;
-
-    const avgConfidence = totalQuestions ? totalConfidence / totalQuestions : 0;
-
-    const avgCommunication = totalQuestions
-      ? totalCommunication / totalQuestions
-      : 0;
-
-    const avgCorrectness = totalQuestions
-      ? totalCorrectness / totalQuestions
-      : 0;
-
-    interview.finalScore = finalScore;
+    interview.finalScore = metrics.finalScore;
     interview.status = "Completed";
 
     await interview.save();
 
     return res.status(200).json({
-      finalScore: Number(finalScore.toFixed(1)),
-      confidence: Number(avgConfidence.toFixed(1)),
-      communication: Number(avgCommunication.toFixed(1)),
-      correctness: Number(avgCorrectness.toFixed(1)),
+      finalScore: metrics.finalScore,
+      confidence: metrics.confidence,
+      communication: metrics.communication,
+      correctness: metrics.correctness,
 
       questionWiseScore: interview.questions.map((q) => ({
         question: q.question,
@@ -446,7 +469,8 @@ export const finishInterview = async (req, res) => {
       })),
     });
   } catch (error) {
-    return res.status(500).json({ message: error });
+    console.error("Finish interview error:", error);
+    return res.status(500).json({ message: error.message || "Failed to finish interview" });
   }
 };
 
@@ -458,55 +482,48 @@ export const getMyInterviews = async (req, res) => {
 
     return res.status(200).json(interviews);
   } catch (error) {
-    return res.status(500).json({ message: error });
+    console.error("Get interviews error:", error);
+    return res.status(500).json({ message: error.message || "Failed to load interviews" });
   }
 };
 
 export const getInterviewReport = async (req, res) => {
   try {
-    const interview = await Interview.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
+
+    const interview = await Interview.findOne({
+      _id: req.params.id,
+      userId: req.user._id,
+    });
 
     if (!interview) {
       return res.status(404).json({ message: "Interview not found" });
     }
 
-    const totalQuestions = interview.questions.length;
-
-    let totalConfidence = 0;
-    let totalCommunication = 0;
-    let totalCorrectness = 0;
-
-    interview.questions.forEach((q) => {
-      totalConfidence += q.confidence || 0;
-      totalCommunication += q.communication || 0;
-      totalCorrectness += q.correctness || 0;
-    });
-
-    const avgConfidence = totalQuestions ? totalConfidence / totalQuestions : 0;
-
-    const avgCommunication = totalQuestions
-      ? totalCommunication / totalQuestions
-      : 0;
-
-    const avgCorrectness = totalQuestions
-      ? totalCorrectness / totalQuestions
-      : 0;
+    const metrics = computeReportMetrics(interview.questions);
 
     return res.json({
-      finalScore: interview.finalScore,
-      confidence: Number(avgConfidence.toFixed(1)),
-      communication: Number(avgCommunication.toFixed(1)),
-      correctness: Number(avgCorrectness.toFixed(1)),
+      finalScore: Number((interview.finalScore || metrics.finalScore).toFixed(1)),
+      confidence: metrics.confidence,
+      communication: metrics.communication,
+      correctness: metrics.correctness,
       questionWiseScore: interview.questions,
     });
   } catch (error) {
-    return res.status(500).json({ message: error });
+    console.error("Get interview report error:", error);
+    return res.status(500).json({ message: error.message || "Failed to load interview report" });
   }
 };
 
 export const generateFollowUp = async (req, res) => {
   try {
     const { interviewId, question, answer,questionIndex  } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(interviewId)) {
+      return res.status(400).json({ message: "Invalid interview ID" });
+    }
 
     const interview = await Interview.findOne({
       _id: interviewId,
@@ -701,26 +718,40 @@ Interview Mode: ${mode}
 
 
     const aiResponse = await askAI(messages);
-    const cleaned = aiResponse.replace(/```json|```/g, "").trim();
-
-    const result = JSON.parse(cleaned);
+    const result = parseAIJson(aiResponse);
 
     if (!result.followUp) {
       return res.json(result);
     }
 
+    const existingFollowUp = interview.questions.find(
+      (q) => q.isFollowUp && Number(q.parentQuestion) === Number(questionIndex)
+    );
+    if (existingFollowUp) {
+      return res.json({
+        followUp: true,
+        question: existingFollowUp.question,
+        timeLimit: existingFollowUp.timeLimit || 60,
+      });
+    }
+
+    const followUpTimeLimit = 60;
     interview.questions.push({
       question: result.question,
       difficulty: "medium",
-      timeLimit: 60,
+      timeLimit: followUpTimeLimit,
       isFollowUp: true,
-      parentQuestion:questionIndex 
+      parentQuestion: questionIndex,
     });
 
     await interview.save();
 
-    return res.json(result);
+    return res.json({
+      ...result,
+      timeLimit: followUpTimeLimit,
+    });
   } catch (error) {
-    return res.status(500).json({ message: error });
+    console.error("Generate follow-up error:", error);
+    return res.status(500).json({ message: error.message || "Failed to generate follow-up" });
   }
 };

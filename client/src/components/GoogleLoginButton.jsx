@@ -1,7 +1,7 @@
 import { GoogleLogin } from "@react-oauth/google";
 import { useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
-import { setUserData } from "../redux/userSlice";
+import { setCredentials } from "../redux/userSlice";
 import { googleLogin } from "../services/api";
 import { useEffect, useState } from "react";
 
@@ -12,9 +12,15 @@ function GoogleLoginButton() {
   const handleSuccess = async (credentialResponse) => {
     try {
       const res = await googleLogin({
-        token:credentialResponse.credential});
+        token: credentialResponse.credential,
+      });
 
-      dispatch(setUserData(res.data.user));
+      dispatch(
+        setCredentials({
+          userData: res.data.user,
+          accessToken: res.data.accessToken || res.data.token,
+        })
+      );
 
       navigate("/");
     } catch (error) {

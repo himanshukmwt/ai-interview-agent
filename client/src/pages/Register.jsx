@@ -44,7 +44,13 @@ function Register({ isModel = false, onSwitchToLogin, onSuccess }) {
       // setTimeout(() => {
       //   navigate("/login");
       // }, 1000);
-      onSuccess(formData.email);
+      if (onSuccess) {
+        onSuccess(formData.email);
+      } else {
+        navigate("/verify-otp", {
+          state: { email: formData.email, mode: "signup" },
+        });
+      }
     } catch (err) {
       setMessage({
         text: err.response?.data?.message || "Something went wrong..",
@@ -126,7 +132,9 @@ function Register({ isModel = false, onSwitchToLogin, onSuccess }) {
         <div className="mt-4 text-center text-sm text-gray-500">
           Already have an account?{""}
           <span
-            onClick={onSwitchToLogin}
+            onClick={() =>
+              onSwitchToLogin ? onSwitchToLogin() : navigate("/login")
+            }
             className="text-indigo-600 cursor-pointer hover:underline"
           >
             sign in

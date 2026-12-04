@@ -1,22 +1,40 @@
 // pages/VerifyOtp.jsx
 import { useState, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { verifyOtp, verifySignupOtp } from "../services/api";
 
-function VerifyOtp({ isModel=false,mode, email, onSuccess, onBack }) {
+function VerifyOtp({ isModel = false, mode: propMode, email: propEmail, onSuccess, onBack }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const mode = propMode || location.state?.mode || "forgot-password";
+  const email = propEmail || location.state?.email || "";
   const [otp, setOtp] = useState(new Array(6).fill(""));
   const [message, setmessage] = useState("");
   const [loading, setLoading] = useState(false);
   const inputRefs = useRef([]);
 
   const handleChange = (value, index) => {
-    if (isNaN(value)) return;
+    const clean = value.replace(/\D/g, "");
     const newOtp = [...otp];
-    newOtp[index] = value.substring(value.length - 1);
+    newOtp[index] = clean.substring(clean.length - 1);
     setOtp(newOtp);
 
-    if (value && index < 5) {
+    if (clean && index < 5) {
       inputRefs.current[index + 1].focus();
     }
+  };
+
+  const handlePaste = (e) => {
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    e.preventDefault();
+    const nextOtp = new Array(6).fill("");
+    pasted.split("").forEach((char, idx) => {
+      nextOtp[idx] = char;
+    });
+    setOtp(nextOtp);
+    const focusIdx = Math.min(pasted.length, 5);
+    inputRefs.current[focusIdx]?.focus();
   };
 
   const handleKeyDown = (e, index) => {
@@ -34,20 +52,30 @@ function VerifyOtp({ isModel=false,mode, email, onSuccess, onBack }) {
       // const res = await verifyOtp({ email, otp: otpValue });
       // onSuccess(res.data.resetToken);
       if (mode === "signup") {
-  await verifySignupOtp({
-    email,
-    otp: otpValue
-  });
+        await verifySignupOtp({
+          email,
+          otp: otpValue
+        });
 
-  onSuccess();
-} else {
-  const res = await verifyOtp({
-    email,
-    otp: otpValue
-  });
+        if (onSuccess) {
+          onSuccess();
+        } else {
+          navigate("/login");
+        }
+      } else {
+        const res = await verifyOtp({
+          email,
+          otp: otpValue
+        });
 
-  onSuccess(res.data.resetToken);
-}
+        if (onSuccess) {
+          onSuccess(res.data.resetToken);
+        } else {
+          navigate("/reset-Password", {
+            state: { resetToken: res.data.resetToken },
+          });
+        }
+      }
     } catch (err) {
       setmessage(err.response?.data?.message || "Invalid OTP");
     } finally {
@@ -67,7 +95,7 @@ function VerifyOtp({ isModel=false,mode, email, onSuccess, onBack }) {
           <span className="font-medium">{email}</span>
         </p>
 
-        <div className="flex justify-center gap-2 mb-4">
+        <div className="flex justify-center gap-2 mb-4" onPaste={handlePaste}>
           {otp.map((digit, index) => (
             <input
               key={index}
@@ -94,7 +122,11 @@ function VerifyOtp({ isModel=false,mode, email, onSuccess, onBack }) {
 
         <button
         type="button"
-        onClick={onBack}
+        onClick={() =>
+          onBack
+            ? onBack()
+            : navigate(mode === "signup" ? "/register" : "/forgot-password")
+        }
         className="w-full mt-3 text-sm text-indigo-600 hover:underline"
       >
         Back

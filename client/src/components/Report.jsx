@@ -44,8 +44,8 @@ function Report({ report }) {
     { label: "Correctness", value: correctness },
   ];
 
-  let performanceText = "";
-  let shortTagline = "";
+  let performanceText;
+  let shortTagline;
 
   if (finalScore >= 8) {
     performanceText = "Ready for job opportunities.";
@@ -58,7 +58,7 @@ function Report({ report }) {
     shortTagline = "Work on clarity and confidence.";
   }
 
-  const score = finalScore;
+  const score = Number(Number(finalScore).toFixed(1));
   const percentage = (score / 10) * 100;
 
   const downloadPDF = () => {
@@ -118,7 +118,7 @@ function Report({ report }) {
 
     
     //advice //
-    let advice = "";
+    let advice;
 
     if (finalScore >= 8) {
       advice =
@@ -163,8 +163,8 @@ function Report({ report }) {
         `${i + 1}`,
         // `${q.question}\n\nAnswer: ${q.answer || "Not submitted"}`,
         q.question,
-        `${q.score}/10`,
-        q.feedback,
+        `${q.score ?? 0}/10`,
+        q.feedback || "",
       ]),
 
       styles: {
@@ -226,7 +226,7 @@ function Report({ report }) {
         </button>
       </div>
 
-      <div className="grid grid:cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="space-y-3.5">
           <motion.div
             initial={{ opacity: 0 }}
@@ -263,7 +263,7 @@ function Report({ report }) {
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="bg-white roundec-2xl sm:rounded-3xl shadow-lg p-6 sm:py-4 px-8"
+            className="bg-white rounded-2xl sm:rounded-3xl shadow-lg p-6 sm:py-4 px-8"
           >
             <h3 className="text-base sm:text-lg font-semibold text-gray-700 mb-6 sm:mb-3">
               Skill Evaluation
@@ -274,7 +274,7 @@ function Report({ report }) {
                 <div key={i}>
                   <div className="flex justify-between mb-2 text-sm sm:text-base">
                     <span>{s.label}</span>
-                    <span className="font-semibold text-balck">{s.value}</span>
+                    <span className="font-semibold text-black">{s.value}</span>
                   </div>
 
                   <div className="bg-gray-200 h-2 sm:h-3 rounded-full">
@@ -358,7 +358,7 @@ function Report({ report }) {
                       Feedback
                     </p>
 
-                    <p className="text-sm text-gray leading-relaxed">
+                    <p className="text-sm text-gray-600 leading-relaxed">
                       {q.feedback && q.feedback.trim() !== ""
                         ? q.feedback
                         : "No feedback available"}

@@ -1,7 +1,11 @@
 import { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { resetPassword } from "../services/api";
 
-function ResetPassword({isModel = false, resetToken, onBack, onSuccess}) {
+function ResetPassword({isModel = false, resetToken: propResetToken, onBack, onSuccess}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const resetToken = propResetToken || location.state?.resetToken || "";
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setmessage] = useState("");
@@ -23,7 +27,11 @@ function ResetPassword({isModel = false, resetToken, onBack, onSuccess}) {
         resetToken,
         newPassword,
       });
-      onSuccess();
+      if (onSuccess) {
+        onSuccess();
+      } else {
+        navigate("/login");
+      }
 
     } catch (err) {
       setmessage(err.response?.data?.message || "Something went wrong");
@@ -88,7 +96,7 @@ function ResetPassword({isModel = false, resetToken, onBack, onSuccess}) {
 
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => (onBack ? onBack() : navigate("/forgot-password"))}
           className="w-full mt-3 text-sm text-blue-600 hover:underline"
         >
           Back

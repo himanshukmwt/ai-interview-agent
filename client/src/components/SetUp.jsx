@@ -14,7 +14,7 @@ import robot from "../assets/robot.png";
 import { HiSparkles } from "react-icons/hi";
 
 function SetUp({ onStart }) {
-  const userData = useSelector((state) => state.action);
+  const { userData } = useSelector((state) => state.user);
   const dispatch = useDispatch();
   const [role, setRole] = useState("");
   const [experience, setExperience] = useState("Fresher");
@@ -26,10 +26,12 @@ function SetUp({ onStart }) {
   const [resumeText, setResumeText] = useState("");
   const [analysisDone, setAnalysisDone] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   const handleUploadResume = async () => {
     if (!resumeFile || analyzing) return;
     setAnalyzing(true);
+    setErrorMsg("");
 
     const formdata = new FormData();
     formdata.append("resume", resumeFile);
@@ -38,42 +40,28 @@ function SetUp({ onStart }) {
       const result = await resumeUPLOAD(formdata);
 
       setRole(result.data.role || "");
-      setExperience(result.data.experience || "");
+      setExperience(result.data.experience || "Fresher");
       setProjects(result.data.projects || []);
       setSkills(result.data.skills || []);
       setResumeText(result.data.resumeText || "");
       setAnalysisDone(true);
-
-      setAnalyzing(false);
     } catch (error) {
-      // console.log(error);
+      setErrorMsg(
+        error.response?.data?.message || "Failed to analyze resume. Please try a valid PDF."
+      );
+    } finally {
       setAnalyzing(false);
     }
   };
 
   const handleStart = async () => {
-
-    const validKeywords = [
-    "developer",
-    "engineer",
-    "analyst",
-    "programmer",
-    "designer",
-    "tester",
-    "architect",
-    "scientist"
-  ];
-
-  const isValidRole = validKeywords.some(keyword =>
-    role.toLowerCase().includes(keyword)
-  );
-
-  if (!isValidRole) {
-    alert(
-      "Please enter a valid job role, e.g. Software Engineer or Frontend Developer"
-    );
-    return;
-  }
+    setErrorMsg("");
+    if (role.trim().length < 2) {
+      alert(
+        "Please enter a valid job role, e.g. Software Engineer or HR Manager"
+      );
+      return;
+    }
     setLoading(true);
     try {
       const result = await startInterview({
@@ -84,14 +72,15 @@ function SetUp({ onStart }) {
         projects,
         skills,
       });
-      // console.log(result.data);
-      if (userData) {
-        dispatch(setUserData({ ...userData, credits: result.data.creditLeft }));
+      if (userData && result.data.creditsLeft !== undefined) {
+        dispatch(setUserData({ ...userData, credits: result.data.creditsLeft }));
       }
-      setLoading(false);
       onStart(result.data);
     } catch (error) {
       console.log(error);
+      setErrorMsg(
+        error.response?.data?.message || "Failed to start interview. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -289,6 +278,11 @@ function SetUp({ onStart }) {
                   </div>
                 )}
               </motion.div>
+            )}
+            {errorMsg && (
+              <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-center">
+                {errorMsg}
+              </p>
             )}
             <motion.button
               onClick={handleStart}

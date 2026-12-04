@@ -28,10 +28,21 @@ function Interview({ interviewData, onFinish }) {
 
   const [isFollowUp, setIsFollowUp] = useState(false);
   const [followUpQuestion, setFollowUpQuestion] = useState(null);
+  const [followUpTimeLimit, setFollowUpTimeLimit] = useState(60);
   const [isSpeakingSequence, setIsSpeakingSequence] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(false);
 
-  
-  const currentQuestion=questions[currentIndex];
+  const isMicOnRef = useRef(isMicOn);
+  const hasSpokenIntroRef = useRef(false);
+
+  useEffect(() => {
+    isMicOnRef.current = isMicOn;
+  }, [isMicOn]);
+
+  const currentQuestion = questions[currentIndex];
+  const activeTimeLimit = isFollowUp
+    ? followUpTimeLimit
+    : currentQuestion?.timeLimit || 60;
 
 
   useEffect(()=>{
@@ -72,7 +83,10 @@ function Interview({ interviewData, onFinish }) {
     };
 
     loadVoices();
-    window.speechSynthesis.onvoiceschanged=loadVoices;
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    return () => {
+      window.speechSynthesis.onvoiceschanged = null;
+    };
   },[]);
 
   const avatarSource=voiceGender==="male"?maleAvatar:femaleAvatar;
@@ -90,11 +104,15 @@ function Interview({ interviewData, onFinish }) {
 
 const stopMic=()=>{
   if(recognitionRef.current){
-    recognitionRef.current.stop();
+    try {
+      recognitionRef.current.stop();
+    } catch {
+      // ignore if recognition was not active
+    }
   }
 }
   //speak function
-  const speakText=(text)=>{
+  const speakText=(text, { restartMic = true } = {})=>{
     return new Promise((resolve)=>{
       if(!window.speechSynthesis || !selectedVoice){
         resolve();
@@ -120,18 +138,19 @@ const stopMic=()=>{
         stopMic();
       };
 
-      utterance.onend = () => {
+      const finishSpeech = (shouldRestartMic) => {
         setIsAIPlaying(false);
-      
-        if(isMicOn){
+        if (shouldRestartMic && isMicOnRef.current) {
           startMic();
         }
+        setTimeout(() => {
+          setSubtitle("");
+          resolve();
+        }, 300);
+      };
 
-      setTimeout(()=>{
-        setSubtitle("");
-        resolve();
-      },300);
-    };
+      utterance.onend = () => finishSpeech(restartMic);
+      utterance.onerror = () => finishSpeech(false);
 
     setSubtitle(text);
 
@@ -146,35 +165,33 @@ const stopMic=()=>{
     }
     const runIntro=async()=>{
       if(isIntroPhase){
-      await speakText(
-        `Hi ${userName}, it's great to meet you today. I'll ask you a few questions, Just answer naturally, and take your time. let's begin`
-      );
-      setIsIntroPhase(false);
-
-    }
-    else if(currentQuestion){
-      setIsSpeakingSequence(true);
-      await new Promise(r => setTimeout(r,800));
-
-      if(currentIndex === questions.length -1){
-        await speakText("Alright, this one might be a bit more challenging");
+        if (hasSpokenIntroRef.current) return;
+        hasSpokenIntroRef.current = true;
+        await speakText(
+          `Hi ${userName}, it's great to meet you today. I'll ask you a few questions, Just answer naturally, and take your time. let's begin`,
+          { restartMic: false }
+        );
+        setIsIntroPhase(false);
       }
-      await speakText(currentQuestion.question);
-      setIsSpeakingSequence(false);
+      else if(currentQuestion){
+        setIsSpeakingSequence(true);
+        setTimeLeft(currentQuestion.timeLimit || 60);
+        await new Promise(r => setTimeout(r,800));
 
-      // if(isMicOn){
-      //     startMic();
-      //   }
+        if(currentIndex === questions.length -1){
+          await speakText("Alright, this one might be a bit more challenging", { restartMic: false });
+        }
+        await speakText(currentQuestion.question, { restartMic: true });
+        setIsSpeakingSequence(false);
+      }
     }
-  }
-  runIntro();
+    runIntro();
   },[selectedVoice , isIntroPhase , currentIndex]);
 
   useEffect(()=>{
     if (isIntroPhase || isSpeakingSequence || !currentQuestion) {
     return;
   }
-    // if(isSubmitting)return;
 
     const timer=setInterval(()=>{
       setTimeLeft((prev)=>{
@@ -188,12 +205,6 @@ const stopMic=()=>{
 
     return ()=>clearInterval(timer);
   },[isIntroPhase,isSpeakingSequence, currentIndex,isFollowUp]);
-
-  useEffect(() => {
-  if (!isIntroPhase && currentQuestion) {
-    setTimeLeft(currentQuestion.timeLimit || 60);
-  }
-}, [currentIndex]);
 
 
   useEffect(() => {
@@ -238,14 +249,13 @@ const submitAnswer=async()=>{
       interviewId,
       questionIndex:currentIndex,
       answer,
-      timeTaken: currentQuestion.timeLimit-timeLeft,
+      timeTaken: activeTimeLimit - timeLeft,
       isFollowUp
 
     });
     setFeedback(result.data.feedback);
-    speakText(result.data.feedback);
     setIsSubmitting(false);
-    setIsSpeakingSequence(true);
+    await speakText(result.data.feedback, { restartMic: false });
   }catch(error){
     console.log(error);
     setIsSubmitting(false);
@@ -256,19 +266,23 @@ useEffect(() => {
   if (!isFollowUp || !followUpQuestion) return;
   (async () => {
     setIsSpeakingSequence(true);
-    setTimeLeft(currentQuestion?.timeLimit || 60); 
-    await speakText(followUpQuestion);
+    setTimeLeft(followUpTimeLimit);
+    await speakText(followUpQuestion, { restartMic: true });
     setIsSpeakingSequence(false);
   })();
 }, [isFollowUp, followUpQuestion]);
 
 const followUp=async(answeredText)=>{
   if (isFollowUp) {
-
         setIsFollowUp(false);
         setFollowUpQuestion("");
+        setFollowUpTimeLimit(60);
         return false;
     }
+
+  if (!answeredText || !answeredText.trim()) {
+    return false;
+  }
 
       try {
         const res = await generateFollowUp({
@@ -278,6 +292,7 @@ const followUp=async(answeredText)=>{
             questionIndex: currentIndex
         });
         if (res.data.followUp) {
+            setFollowUpTimeLimit(res.data.timeLimit || 60);
             setIsFollowUp(true);
             setFollowUpQuestion(res.data.question);
             return true;
@@ -293,27 +308,34 @@ const followUp=async(answeredText)=>{
     }
 }
 const handleNext=async()=>{
+  if (isTransitioning) return;
+  setIsTransitioning(true);
   const answeredText = answer;
-  setAnswer("");
-  setFeedback("");
 
-  const hasFollowUp = await followUp(answeredText);
+  try {
+    const hasFollowUp = await followUp(answeredText);
 
     if (hasFollowUp) {
-        return;
+      setAnswer("");
+      setFeedback("");
+      return;
     }
 
-  if(currentIndex +1 >=questions.length){
-    finishInter();
-    return;
+    if(currentIndex +1 >=questions.length){
+      setAnswer("");
+      setFeedback("");
+      await finishInter();
+      return;
+    }
+
+    await speakText("Alright,let's move to the next question.", { restartMic: false });
+    setAnswer("");
+    setFeedback("");
+    setTimeLeft(questions[currentIndex + 1]?.timeLimit || 60);
+    setCurrentIndex(currentIndex+1);
+  } finally {
+    setIsTransitioning(false);
   }
-
-  await speakText("Alright,let's move to the next question.")
-
-  setCurrentIndex(currentIndex+1);
-  // setTimeout(()=>{
-  //   if(isMicOn)startMic();
-  // },500);
 };
 
 const finishInter=async()=>{
@@ -336,15 +358,22 @@ useEffect(()=>{
   if(!currentQuestion)return;
 
   if(timeLeft===0 && !isSubmitting && !feedback){
-    submitAnswer();
+    const timeoutId = setTimeout(() => {
+      submitAnswer();
+    }, 0);
+    return () => clearTimeout(timeoutId);
   }
 },[timeLeft]);
 
 useEffect(()=>{
   return ()=>{
     if(recognitionRef.current){
-      recognitionRef.current.stop();
-      recognitionRef.current.abort();
+      try {
+        recognitionRef.current.stop();
+        recognitionRef.current.abort();
+      } catch {
+        // ignore cleanup error
+      }
     }
     window.speechSynthesis.cancel();
   };
@@ -382,7 +411,7 @@ useEffect(()=>{
 
           {/* timer */}
           {!isIntroPhase && !isSpeakingSequence && (
-          <div className="w-full max-w-md bg-white border border-gary-200 rounded-2xl shadow-md p-6 space-y-5">
+          <div className="w-full max-w-md bg-white border border-gray-200 rounded-2xl shadow-md p-6 space-y-5">
             <div className="flex justify-between items-center">
               <span className="text-sm text-gray-500">Interview Status</span>
               {isAIPlaying && (
@@ -393,7 +422,7 @@ useEffect(()=>{
             <div className="h-px bg-gray-200"></div>
 
             <div className="flex justify-center">
-              <Timer timeLeft={timeLeft} totalTime={currentQuestion?.timeLimit} />
+              <Timer timeLeft={timeLeft} totalTime={activeTimeLimit} />
             </div>
 
             <div className="h-px bg-gray-200"></div>
@@ -417,7 +446,7 @@ useEffect(()=>{
         
 
         {/* Text-section */}
-        <div className="flex-1 flex flex-col p-4 sm:p-6 md:p-d relative">
+        <div className="flex-1 flex flex-col p-4 sm:p-6 md:p-8 relative">
           <h2 className="text-xl sm:text-2xl font-bold text-indigo-600 mb-4">
             AI Interview Assistant
           </h2>
@@ -465,8 +494,9 @@ useEffect(()=>{
                 <p className="text-gray-700 font-medium mb-4">{feedback}</p>
                 <button 
                 onClick={handleNext}
-                className="w-full bg-indigo-400 text-white py-3 rounded-xl flex items-center justify-center gap-1 shadow-md hover:opacity-90 transition cursor-pointer">
-                  Next Question <FaArrowRight size={18}/>
+                disabled={isTransitioning}
+                className="w-full bg-indigo-400 text-white py-3 rounded-xl flex items-center justify-center gap-1 shadow-md hover:opacity-90 transition cursor-pointer disabled:opacity-50">
+                  {isTransitioning ? "Loading..." : "Next Question"} <FaArrowRight size={18}/>
                 </button>
             </motion.div>
           )}

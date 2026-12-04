@@ -25,24 +25,29 @@ function Dashboard() {
     recentInterviews: [],
   });
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    const fetchData = async () => {
+      try {
+        const res = await getDashboard();
+        if (active) {
+          setDashboard(res.data);
+        }
+      } catch (err) {
+        console.log(err);
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
     fetchData();
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const res = await getDashboard();
-      console.log(res.data);
-      setDashboard(res.data);
-    } catch (err) {
-      console.log(err);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   if (loading) {
   return (
@@ -220,7 +225,7 @@ function Dashboard() {
                     fontWeight: 500,
                   }}
                 >
-                  {interview.finalScore}/10
+                  {Number(interview.finalScore || 0).toFixed(1)}/10
                 </span>
 
                 <p className="text-sm text-gray-500">

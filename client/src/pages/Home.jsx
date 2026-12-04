@@ -22,7 +22,6 @@ import heroImage from "../assets/hero.png";
 import dashboard from "../assets/dashboard.png";
 
 import Footer from "../components/Footer";
-import { BarChart } from "recharts";
 
 function Home() {
   const { userData } = useSelector((state) => state.user);
@@ -157,7 +156,7 @@ function DottedArrow() {
               navigate("/dashboard");
               }}
                 className="flex items-center gap-2 border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold text-sm px-7 py-4 rounded-xl transition cursor-pointer">
-              <BarChart size={16} className="text-indigo-600" />
+              <BarChart3 size={16} className="text-indigo-600" />
               View Dashboard
             </button>
           </div>
@@ -329,7 +328,6 @@ function DottedArrow() {
               className="w-full h-auto block "
               onError={(e) => {
                 e.currentTarget.style.display = "none";
-                e.currentTarget.nextElementSibling.style.display = "flex";
               }}
             />
            

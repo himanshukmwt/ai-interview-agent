@@ -5,19 +5,28 @@ export const analytics = async (req, res) => {
     const interviews = await Interview.find({
       userId: req.user._id,
       status: "Completed",
-    });
+    })
+      .sort({ createdAt: 1 })
+      .select(
+        "role mode finalScore createdAt questions.confidence questions.communication questions.correctness"
+      );
 
     const totalInterviews = interviews.length;
 
     const highestScore =
-     totalInterviews === 0
-    ? 0
-    :  Math.max(...interviews.map((i) => i.finalScore));
+      totalInterviews === 0
+        ? 0
+        : Number(Math.max(...interviews.map((i) => i.finalScore || 0)).toFixed(1));
 
     const avgScore =
-    totalInterviews === 0
-    ? 0
-    :interviews.reduce((sum, i) => sum + i.finalScore,0) / totalInterviews;
+      totalInterviews === 0
+        ? 0
+        : Number(
+            (
+              interviews.reduce((sum, i) => sum + (i.finalScore || 0), 0) /
+              totalInterviews
+            ).toFixed(1)
+          );
 
     let confidence = 0;
     let communication = 0;
@@ -26,43 +35,46 @@ export const analytics = async (req, res) => {
 
     interviews.forEach((interview) => {
       interview.questions.forEach((q) => {
-        confidence += q.confidence;
-        communication += q.communication;
-        correctness += q.correctness;
+        confidence += q.confidence || 0;
+        communication += q.communication || 0;
+        correctness += q.correctness || 0;
 
         totalQuestions++;
       });
     });
     confidence =
-        totalQuestions === 0 ? 0 : confidence / totalQuestions;
+      totalQuestions === 0 ? 0 : Number((confidence / totalQuestions).toFixed(1));
 
     communication =
-        totalQuestions === 0 ? 0 : communication / totalQuestions;
+      totalQuestions === 0
+        ? 0
+        : Number((communication / totalQuestions).toFixed(1));
 
     correctness =
-        totalQuestions === 0 ? 0 : correctness / totalQuestions;
+      totalQuestions === 0 ? 0 : Number((correctness / totalQuestions).toFixed(1));
 
-    const recentInterviews = interviews
-      .sort((a, b) => b.createdAt - a.createdAt)
+    const recentInterviews = [...interviews]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
       .slice(0, 5);
 
     const performanceGraph = interviews.map((interview, index) => ({
-        interview: index + 1,
-        score: interview.finalScore,
+      interview: index + 1,
+      score: Number((interview.finalScore || 0).toFixed(1)),
     }));
 
     return res.status(200).json({
-    totalInterviews,
-    highestScore,
-    avgScore,
-    confidence,
-    communication,
-    correctness,
-    performanceGraph,
-    recentInterviews,
+      totalInterviews,
+      highestScore,
+      avgScore,
+      confidence,
+      communication,
+      correctness,
+      performanceGraph,
+      recentInterviews,
     });
   } catch (error) {
-    console.log(error);
+    console.error("Dashboard analytics error:", error);
+    return res.status(500).json({ message: "Failed to load analytics" });
   }
 };
 

@@ -1,13 +1,14 @@
 import { useState } from "react";
-// import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { login } from "../services/api.js";
 import { useDispatch } from "react-redux";
-import { setUserData } from "../redux/userSlice.js";
+import { setCredentials } from "../redux/userSlice.js";
 import GoogleLoginButton from "../components/GoogleLoginButton";
 
-function Login({ isModel = false, onSwitchToRegister, onForgotPassword,onClose }) {
+function Login({ isModel = false, onSwitchToRegister, onForgotPassword, onClose }) {
   const dispatch = useDispatch();
-  // const navigate = useNavigate();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [message, setMessage] = useState({ text: "", type: "" });
   const [loading, setLoading] = useState(false);
@@ -23,13 +24,21 @@ function Login({ isModel = false, onSwitchToRegister, onForgotPassword,onClose }
     try {
       setLoading(true);
       const res = await login(formData);
-      localStorage.setItem("token", res.data.token);
-      dispatch(setUserData(res.data));
+      const accessToken = res.data.accessToken || res.data.token;
+      const userData = res.data.user || {
+        name: res.data.name,
+        email: res.data.email,
+      };
+      dispatch(setCredentials({ userData, accessToken }));
       setMessage({ text: res.data.message, type: "success" });
       setTimeout(() => {
-    setMessage({ text: "", type: "" });
-    onClose();
-  }, 1000);
+        setMessage({ text: "", type: "" });
+        if (onClose) {
+          onClose();
+        } else {
+          navigate(location.state?.from || "/", { replace: true });
+        }
+      }, 1000);
     } catch (message) {
       setMessage({
         text: message.response?.data?.message || "Something went wrong...",
@@ -99,8 +108,10 @@ function Login({ isModel = false, onSwitchToRegister, onForgotPassword,onClose }
         <div className="mt-4 text-center text-sm text-gray-500 space-y-2">
           <div>
             <span
-              onClick={onForgotPassword}
-              className="text-indigo-600 hover:underline"
+              onClick={() =>
+                onForgotPassword ? onForgotPassword() : navigate("/forgot-password")
+              }
+              className="text-indigo-600 cursor-pointer hover:underline"
             >
               Forgot Password?
             </span>
@@ -108,7 +119,9 @@ function Login({ isModel = false, onSwitchToRegister, onForgotPassword,onClose }
           <div>
             Don't have an account?{" "}
             <span
-              onClick={onSwitchToRegister}
+              onClick={() =>
+                onSwitchToRegister ? onSwitchToRegister() : navigate("/register")
+              }
               className="text-indigo-600 cursor-pointer hover:underline"
             >
               Register
