@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 
-
+const ACCESS_TOKEN_EXPIRY=process.env.ACCESS_TOKEN_EXPIRY || "15m";
+const REFRESH_TOKEN_EXPIRY=process.env.REFRESH_TOKEN_EXPIRY || "7d";
+const RESET_TOKEN_EXPIRY=process.env.RESET_TOKEN_EXPIRY || "10m";
 export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const REFRESH_COOKIE_NAME = "refreshToken";
 
@@ -50,7 +52,7 @@ export function setUser(user) {
     },
     getAccessSecret(),
     {
-      expiresIn: process.env.ACCESS_TOKEN_EXPIRY,
+      expiresIn: ACCESS_TOKEN_EXPIRY,
     }
   );
 }
@@ -82,7 +84,7 @@ export function generateRefreshToken(user, familyId = crypto.randomUUID()) {
     },
     getRefreshSecret(),
     {
-      expiresIn: process.env.REFRESH_TOKEN_EXPIRY,
+      expiresIn: REFRESH_TOKEN_EXPIRY,
     }
   );
 }
@@ -109,7 +111,7 @@ export function generateResetToken(user) {
     },
     getAccessSecret(),
     {
-      expiresIn: process.env.RESET_TOKEN_EXPIRY,
+      expiresIn:RESET_TOKEN_EXPIRY,
     }
   );
 }

@@ -157,12 +157,12 @@ function Report({ report }) {
         right: margin,
       },
 
-      head: [["#", "Question", "Score", "Feedback"]],
+      head: [["#", "Question", "Answer", "Score", "Feedback"]],
 
       body: questionWiseScore.map((q, i) => [
         `${i + 1}`,
-        // `${q.question}\n\nAnswer: ${q.answer || "Not submitted"}`,
-        q.question,
+        q.question || "",
+        q.answer && q.answer.trim() !== "" ? q.answer : "Not submitted",
         `${q.score ?? 0}/10`,
         q.feedback || "",
       ]),
@@ -181,9 +181,10 @@ function Report({ report }) {
 
       columnStyles: {
         0: { cellWidth: 10, halign: "center" }, // index
-        1: { cellWidth: 55 }, // question
-        2: { cellWidth: 20, halign: "center" }, // score
-        3: { cellWidth: "auto" }, // feedback
+        1: { cellWidth: 48 }, // question
+        2: { cellWidth: 48 }, // answer
+        3: { cellWidth: 18, halign: "center" }, // score
+        4: { cellWidth: "auto" }, // feedback
       },
 
       alternateRowStyles: {

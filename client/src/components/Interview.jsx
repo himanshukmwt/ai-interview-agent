@@ -31,18 +31,35 @@ function Interview({ interviewData, onFinish }) {
   const [followUpTimeLimit, setFollowUpTimeLimit] = useState(60);
   const [isSpeakingSequence, setIsSpeakingSequence] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [voicesReady, setVoicesReady] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [micError, setMicError] = useState("");
 
   const isMicOnRef = useRef(isMicOn);
+  const isAIPlayingRef = useRef(false);
+  const isRecognitionActiveRef = useRef(false);
+  const shouldListenRef = useRef(false);
+  const restartTimeoutRef = useRef(null);
+  const selectedVoiceRef = useRef(selectedVoice);
   const hasSpokenIntroRef = useRef(false);
 
   useEffect(() => {
     isMicOnRef.current = isMicOn;
   }, [isMicOn]);
 
+  useEffect(() => {
+    selectedVoiceRef.current = selectedVoice;
+  }, [selectedVoice]);
+
   const currentQuestion = questions[currentIndex];
   const activeTimeLimit = isFollowUp
     ? followUpTimeLimit
     : currentQuestion?.timeLimit || 60;
+
+  useEffect(() => {
+    shouldListenRef.current =
+      !isIntroPhase && !isSpeakingSequence && !isSubmitting && !feedback;
+  }, [isIntroPhase, isSpeakingSequence, isSubmitting, feedback]);
 
 
   useEffect(()=>{
@@ -61,6 +78,7 @@ function Interview({ interviewData, onFinish }) {
         if(femaleVoice){
           setSelectedVoice(femaleVoice);
           setVoiceGender("female");
+          setVoicesReady(true);
           return;
         }
 
@@ -75,17 +93,27 @@ function Interview({ interviewData, onFinish }) {
         if(maleVoice){
           setSelectedVoice(maleVoice);
           setVoiceGender("male");
+          setVoicesReady(true);
           return;
         }
 
         setSelectedVoice(voices[0]);
         setVoiceGender("female");
+        setVoicesReady(true);
     };
 
     loadVoices();
-    window.speechSynthesis.onvoiceschanged = loadVoices;
+    if (window.speechSynthesis) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+    const voiceFallbackTimer = setTimeout(() => {
+      setVoicesReady(true);
+    }, 1200);
     return () => {
-      window.speechSynthesis.onvoiceschanged = null;
+      clearTimeout(voiceFallbackTimer);
+      if (window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = null;
+      }
     };
   },[]);
 
@@ -93,17 +121,25 @@ function Interview({ interviewData, onFinish }) {
 
 
   const startMic=()=>{
-  if(recognitionRef.current && !isAIPlaying){
+  if(!recognitionRef.current || isAIPlayingRef.current || isRecognitionActiveRef.current){
+    return;
+  }
     try {
+      setMicError("");
       recognitionRef.current.start();
     } catch (error) {
-      console.log(error);
+      if (error?.name !== "InvalidStateError") {
+        console.log(error);
+      }
     }
-  }
 }
 
 const stopMic=()=>{
-  if(recognitionRef.current){
+  if (restartTimeoutRef.current) {
+    clearTimeout(restartTimeoutRef.current);
+    restartTimeoutRef.current = null;
+  }
+  if(recognitionRef.current && isRecognitionActiveRef.current){
     try {
       recognitionRef.current.stop();
     } catch {
@@ -114,7 +150,11 @@ const stopMic=()=>{
   //speak function
   const speakText=(text, { restartMic = true } = {})=>{
     return new Promise((resolve)=>{
-      if(!window.speechSynthesis || !selectedVoice){
+      const voice = selectedVoiceRef.current;
+      if(!window.speechSynthesis || !voice){
+        if (restartMic && isMicOnRef.current) {
+          startMic();
+        }
         resolve();
         return;
       }
@@ -127,21 +167,27 @@ const stopMic=()=>{
 
       const utterance =new SpeechSynthesisUtterance(humanText);
 
-      utterance.voice = selectedVoice;
+      utterance.voice = voice;
 
       utterance.rate=0.92;
       utterance.pitch=1.05;
       utterance.volume=1;
 
       utterance.onstart = () => {
+        isAIPlayingRef.current = true;
         setIsAIPlaying(true);
         stopMic();
       };
 
       const finishSpeech = (shouldRestartMic) => {
+        isAIPlayingRef.current = false;
         setIsAIPlaying(false);
         if (shouldRestartMic && isMicOnRef.current) {
-          startMic();
+          setTimeout(() => {
+            if (!isAIPlayingRef.current && isMicOnRef.current) {
+              startMic();
+            }
+          }, 200);
         }
         setTimeout(() => {
           setSubtitle("");
@@ -160,7 +206,7 @@ const stopMic=()=>{
   };
 
   useEffect(()=>{
-    if(!selectedVoice){
+    if(!voicesReady){
       return;
     }
     const runIntro=async()=>{
@@ -186,7 +232,7 @@ const stopMic=()=>{
       }
     }
     runIntro();
-  },[selectedVoice , isIntroPhase , currentIndex]);
+  },[voicesReady , isIntroPhase , currentIndex]);
 
   useEffect(()=>{
     if (isIntroPhase || isSpeakingSequence || !currentQuestion) {
@@ -208,47 +254,129 @@ const stopMic=()=>{
 
 
   useEffect(() => {
-  if (!("webkitSpeechRecognition" in window)) return;
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
 
-  const recognition = new window.webkitSpeechRecognition();
+  if (!SpeechRecognition) {
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
 
   recognition.lang = "en-US";
   recognition.continuous = true;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
+
+  recognition.onstart = () => {
+    isRecognitionActiveRef.current = true;
+    setMicError("");
+  };
 
   recognition.onresult = (event) => {
-    const transcript =
-      event.results[event.results.length - 1][0].transcript;
+    let finalChunk = "";
+    let interimChunk = "";
 
-    setAnswer((prev) => prev + " " + transcript);
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const transcript = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        finalChunk += (finalChunk ? " " : "") + transcript.trim();
+      } else {
+        interimChunk += transcript;
+      }
+    }
+
+    if (finalChunk) {
+      setAnswer((prev) =>
+        prev.trim() ? `${prev.trim()} ${finalChunk}` : finalChunk
+      );
+    }
+    setInterimTranscript(interimChunk);
+  };
+
+  recognition.onerror = (event) => {
+    isRecognitionActiveRef.current = false;
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      setMicError("Microphone permission denied. Please allow mic access or type your answer.");
+      isMicOnRef.current = false;
+      setIsMicOn(false);
+    } else if (event.error === "audio-capture") {
+      setMicError("No microphone found. Please check your device or type your answer.");
+      isMicOnRef.current = false;
+      setIsMicOn(false);
+    } else if (event.error === "network") {
+      setMicError("Voice recognition network error. Toggle mic to retry or type your answer.");
+      isMicOnRef.current = false;
+      setIsMicOn(false);
+    }
+  };
+
+  recognition.onend = () => {
+    isRecognitionActiveRef.current = false;
+    setInterimTranscript("");
+
+    if (
+      isMicOnRef.current &&
+      !isAIPlayingRef.current &&
+      shouldListenRef.current
+    ) {
+      restartTimeoutRef.current = setTimeout(() => {
+        startMic();
+      }, 200);
+    }
   };
 
   recognitionRef.current = recognition;
+
+  return () => {
+    if (restartTimeoutRef.current) {
+      clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
+    }
+    recognition.onstart = null;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+  };
 }, []);
 
 
 
 
 const toggleMic=()=>{
-  if(isMicOn){
+  if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+    setMicError("Voice recognition is not supported in this browser. Please use Chrome/Edge or type your answer.");
+    return;
+  }
+  const nextMicState = !isMicOn;
+  isMicOnRef.current = nextMicState;
+  setIsMicOn(nextMicState);
+
+  if (nextMicState) {
+    startMic();
+  } else {
     stopMic();
   }
-  else{
-    startMic();
-  }
-  setIsMicOn(!isMicOn);
 };
 
 const submitAnswer=async()=>{
   if(isSubmitting)return;
+  shouldListenRef.current = false;
   stopMic();
   setIsSubmitting(true);
+
+  const finalAnswer = [answer.trim(), interimTranscript.trim()]
+    .filter(Boolean)
+    .join(" ");
+  if (interimTranscript.trim()) {
+    setAnswer(finalAnswer);
+    setInterimTranscript("");
+  }
 
   try{
     const result = await submitAns({
       interviewId,
       questionIndex:currentIndex,
-      answer,
+      answer: finalAnswer,
       timeTaken: activeTimeLimit - timeLeft,
       isFollowUp
 
@@ -467,8 +595,21 @@ useEffect(()=>{
             placeholder="Type your answer here..."
             onChange={(e)=>setAnswer(e.target.value)}
             value={answer}
-            className="flex-1 bg-gray-100 p-4 sm:p-6 rounded-2xl resize-none outline-none border border-gray-200 focus:ring-2 focus:ring-indigo-500 transition text-gray-800"
+            disabled={isIntroPhase || isSubmitting || Boolean(feedback)}
+            className="flex-1 bg-gray-100 p-4 sm:p-6 rounded-2xl resize-none outline-none border border-gray-200 focus:ring-2 focus:ring-indigo-500 transition text-gray-800 disabled:opacity-75"
           />
+
+          {interimTranscript && !feedback && (
+            <p className="mt-2 text-xs sm:text-sm text-indigo-600 italic px-1">
+              Listening: {interimTranscript}
+            </p>
+          )}
+
+          {micError && (
+            <p className="mt-2 text-xs sm:text-sm text-red-600 px-1">
+              {micError}
+            </p>
+          )}
 
           {!feedback ? (<div className="flex items-center gap-4 mt-6">
             <motion.button
@@ -480,7 +621,7 @@ useEffect(()=>{
             </motion.button>
             <motion.button 
             onClick={submitAnswer}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isIntroPhase}
             whileTap={{ scale: 0.95 }}
             className="flex-1 bg-indigo-400 text-white py-3 sm:py-4 rounded-2xl shadow-lg hover:opacity-90 transition font-semibold cursor-pointer disabled:bg-gray-500">
               {isSubmitting?"Submitting...":"Submit Answer"}

@@ -91,7 +91,7 @@ function Login({ isModel = false, onSwitchToRegister, onForgotPassword, onClose 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition disabled:opacity-50"
+            className="w-full py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
           >
             {loading ? "Loging..." : "Login"}
           </button>
