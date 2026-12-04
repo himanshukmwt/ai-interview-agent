@@ -22,7 +22,7 @@ app.set("trust proxy", 1);
 app.use(helmet());
 
 const PORT = process.env.PORT || 8007;
-const allowedOrigins = ( "http://localhost:5173") //process.env.CLIENT_URL ||
+const allowedOrigins = (process.env.CLIENT_URL)
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
